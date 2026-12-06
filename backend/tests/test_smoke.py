@@ -386,19 +386,21 @@ def test_pdf_parse():
 
     writer = PdfWriter()
     writer.add_blank_page(width=200, height=200)
+    writer.add_blank_page(width=200, height=200)
     buf = io.BytesIO()
     writer.write(buf)
 
     r = client.post("/auth/signup", json={"email": "pdf@example.com", "password": "secret123"})
     token = r.json()["access_token"]
 
+    # Pages without text, like a scan
     r = client.post(
         "/pdf/parse",
         files={"file": ("offer.pdf", buf.getvalue(), "application/pdf")},
         headers=_auth(token),
     )
-    assert r.status_code == 200, r.text
-    assert "text" in r.json()  # blank page -> empty text, but parses fine
+    assert r.status_code == 422, r.text
+    assert r.json()["detail"] == "The PDF has no readable text"
 
     # non-PDF rejected
     r = client.post(
@@ -479,7 +481,10 @@ def test_activity_log_and_document():
     client.delete(f"/requests/{rid}", headers=_auth(admin))
 
 
-def test_extraction_without_api_key():
+def test_extraction_without_api_key(monkeypatch):
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "openai_api_key", None)
     r = client.post("/auth/signup", json={"email": "ex@example.com", "password": "secret123"})
     token = r.json()["access_token"]
 
