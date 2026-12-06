@@ -16,6 +16,7 @@ from app.models import (
     RequestActivity,
     RequestDocument,
 )
+from app.schemas.organizations import OrganizationSettings
 from app.schemas.requests import (
     ApprovalDecision,
     RequestActivityOut,
@@ -107,10 +108,53 @@ def _apply_commodity_rules(
     return True
 
 
+def _approval_amount(request: ProcurementRequest) -> float:
+    """Amount to approve: the request total, or the sum of its order lines."""
+    return max(request.total_cost or 0, sum(line.total_price for line in request.order_lines))
+
+
+def _reopen_raised_approval(db: Session, request: ProcurementRequest, previous_amount: float) -> None:
+    """Require approval again when a person-approved total rises."""
+    approved_by_person = request.approval_status == "approved" and request.approved_by is not None
+    if not approved_by_person or _approval_amount(request) <= previous_amount:
+        return
+    request.approval_status = "pending"
+    request.approved_by = None
+    request.approved_at = None
+    _log_activity(
+        db, request.id, None, "approval_required",
+        "Approval required again: total raised after approval",
+    )
+
+
+def _apply_auto_approval(db: Session, request: ProcurementRequest) -> None:
+    """Approve requests under the org's limit. Automatic approvals over it need approval again."""
+    if request.approval_status == "rejected" or request.approved_by is not None:
+        return
+    org = db.get(Organization, request.organization_id)
+    limit = OrganizationSettings(**(org.settings or {})).auto_approval_limit
+    under_limit = limit is not None and _approval_amount(request) < limit
+
+    if under_limit and request.approval_status == "pending":
+        request.approval_status = "approved"
+        request.approved_at = datetime.now(timezone.utc)
+        _log_activity(
+            db, request.id, None, "auto_approved",
+            "Approved automatically: total under the organization's limit",
+        )
+    elif not under_limit and request.approval_status == "approved":
+        request.approval_status = "pending"
+        request.approved_at = None
+        _log_activity(
+            db, request.id, None, "approval_required",
+            "Approval required again: total reached the organization's limit",
+        )
+
+
 def _log_activity(
     db: Session,
     request_id: uuid.UUID,
-    actor_id: uuid.UUID,
+    actor_id: uuid.UUID | None,
     action: str,
     summary: str,
     detail: dict | None = None,
@@ -241,6 +285,7 @@ def create_request(
     _log_activity(db, request.id, membership.user_id, "created", "Request created")
     if rule_applied:
         _log_rule_activity(db, request.id, membership.user_id)
+    _apply_auto_approval(db, request)
     db.commit()
 
     request = _get_org_request(db, request.id, membership.organization_id)
@@ -260,6 +305,7 @@ def update_request(
     rule_applied = _apply_commodity_rules(db, membership.organization_id, payload)
 
     changed = _changed_fields(request, payload)
+    previous_amount = _approval_amount(request)
 
     request.requestor_name = payload.requestor_name
     request.title = payload.title
@@ -294,6 +340,8 @@ def update_request(
         )
     if rule_applied:
         _log_rule_activity(db, request.id, membership.user_id)
+    _reopen_raised_approval(db, request, previous_amount)
+    _apply_auto_approval(db, request)
     db.commit()
 
     request = _get_org_request(db, request_id, membership.organization_id)

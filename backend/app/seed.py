@@ -72,15 +72,16 @@ ACME_COMMODITY_RULES = [
 ]
 
 
-def seed_commodity_rules(db: Session, organization: Organization) -> int:
-    """Add the commodity rules unless the org already has a list, even an empty one."""
-    if "commodity_rules" in (organization.settings or {}):
-        return 0
-    organization.settings = {
-        **(organization.settings or {}),
-        "commodity_rules": ACME_COMMODITY_RULES,
-    }
-    return len(ACME_COMMODITY_RULES)
+ACME_SETTINGS = {"commodity_rules": ACME_COMMODITY_RULES, "auto_approval_limit": 2000}
+
+
+def seed_settings(organization: Organization) -> int:
+    """Add the settings the org doesn't have yet"""
+    current = organization.settings or {}
+    missing = {key: value for key, value in ACME_SETTINGS.items() if key not in current}
+    if missing:
+        organization.settings = {**current, **missing}
+    return len(missing)
 
 
 def seed_commodity_groups(db: Session) -> int:
@@ -210,7 +211,7 @@ def seed(db: Session) -> dict[str, int]:
         "suppliers": seed_suppliers(db, dev_org_id) if dev_org_id else 0,
         # Articles reference suppliers by name, so this must run after suppliers.
         "articles": seed_articles(db, dev_org_id) if dev_org_id else 0,
-        "commodity_rules": seed_commodity_rules(db, dev_org) if dev_org else 0,
+        "settings": seed_settings(dev_org) if dev_org else 0,
         "organizations": orgs_created,
         "users": users_created,
     }

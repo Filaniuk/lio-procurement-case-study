@@ -55,6 +55,7 @@ class OrganizationSettings(BaseModel):
 
     required_fields: list[ConfigurableRequiredField] = Field(default_factory=list)
     commodity_rules: list[CommodityRule] = Field(default_factory=list)
+    auto_approval_limit: float | None = Field(default=None, gt=0)
 
 
 class OrganizationCreate(BaseModel):

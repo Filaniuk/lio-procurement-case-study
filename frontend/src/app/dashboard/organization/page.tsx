@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react';
 import * as api from '@/lib/api';
 import { Button, Input, Alert } from '@/components/base';
+import { ApprovalLimitCard } from '@/components/organization/ApprovalLimitCard';
 import { CommodityExceptionsCard } from '@/components/organization/CommodityExceptionsCard';
 import type { OrganizationMemberWithProfile, OrganizationInvite } from '@/types/database';
 
@@ -317,12 +318,20 @@ export default function OrganizationPage() {
         </div>
 
         {settings && (
-          <CommodityExceptionsCard
-            rules={settings.commodity_rules}
-            saving={savingSettings}
-            onSave={saveSettings}
-            onError={showError}
-          />
+          <>
+            <ApprovalLimitCard
+              limit={settings.auto_approval_limit}
+              saving={savingSettings}
+              onSave={saveSettings}
+              onError={showError}
+            />
+            <CommodityExceptionsCard
+              rules={settings.commodity_rules}
+              saving={savingSettings}
+              onSave={saveSettings}
+              onError={showError}
+            />
+          </>
         )}
         </div>
       )}

@@ -56,6 +56,7 @@ export interface CommodityRule {
 export interface OrganizationSettings {
   required_fields: ConfigurableRequiredField[];
   commodity_rules: CommodityRule[];
+  auto_approval_limit: number | null;
 }
 
 export interface MembersResponse {
@@ -179,7 +180,16 @@ export interface RequestActivity {
   id: string;
   request_id: string;
   actor_id: string | null;
-  action: 'created' | 'updated' | 'status_changed' | 'approved' | 'rejected' | 'document_attached';
+  action:
+    | 'created'
+    | 'updated'
+    | 'status_changed'
+    | 'approved'
+    | 'rejected'
+    | 'document_attached'
+    | 'commodity_rule_applied'
+    | 'auto_approved'
+    | 'approval_required';
   summary: string;
   detail: Record<string, unknown> | null;
   created_at: string;
