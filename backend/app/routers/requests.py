@@ -24,6 +24,7 @@ from app.schemas.requests import (
     RequestUpdate,
     StatusUpdate,
 )
+from app.services.commodity_rules import organization_rules, rule_commodity_group
 
 router = APIRouter(prefix="/requests", tags=["requests"])
 
@@ -92,6 +93,20 @@ def _enforce_required_fields(
         )
 
 
+def _apply_commodity_rules(
+    db: Session, organization_id: uuid.UUID, payload: RequestCreate | RequestUpdate
+) -> bool:
+    group_id = rule_commodity_group(
+        organization_rules(db, organization_id),
+        payload.title,
+        [(line.position_description, line.unit_price) for line in payload.order_lines],
+    )
+    if group_id is None or group_id == payload.commodity_group_id:
+        return False
+    payload.commodity_group_id = group_id
+    return True
+
+
 def _log_activity(
     db: Session,
     request_id: uuid.UUID,
@@ -108,6 +123,16 @@ def _log_activity(
             summary=summary,
             detail=detail,
         )
+    )
+
+
+def _log_rule_activity(db: Session, request_id: uuid.UUID, actor_id: uuid.UUID) -> None:
+    _log_activity(
+        db,
+        request_id,
+        actor_id,
+        "commodity_rule_applied",
+        "Commodity group set by organization rule",
     )
 
 
@@ -183,6 +208,7 @@ def create_request(
 ) -> RequestOut:
     _validate_commodity_group(db, payload.commodity_group_id)
     _enforce_required_fields(db, membership.organization_id, payload)
+    rule_applied = _apply_commodity_rules(db, membership.organization_id, payload)
 
     # Vendor fields are already cleaned up during extraction, so we can persist
     # them directly here.
@@ -213,6 +239,8 @@ def create_request(
     db.add(request)
     db.flush()
     _log_activity(db, request.id, membership.user_id, "created", "Request created")
+    if rule_applied:
+        _log_rule_activity(db, request.id, membership.user_id)
     db.commit()
 
     request = _get_org_request(db, request.id, membership.organization_id)
@@ -229,6 +257,7 @@ def update_request(
     request = _get_org_request(db, request_id, membership.organization_id)
     _validate_commodity_group(db, payload.commodity_group_id)
     _enforce_required_fields(db, membership.organization_id, payload)
+    rule_applied = _apply_commodity_rules(db, membership.organization_id, payload)
 
     changed = _changed_fields(request, payload)
 
@@ -263,6 +292,8 @@ def update_request(
             f"Updated {', '.join(labels)}",
             {"changed_fields": changed},
         )
+    if rule_applied:
+        _log_rule_activity(db, request.id, membership.user_id)
     db.commit()
 
     request = _get_org_request(db, request_id, membership.organization_id)

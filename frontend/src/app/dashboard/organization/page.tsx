@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react';
 import * as api from '@/lib/api';
 import { Button, Input, Alert } from '@/components/base';
+import { CommodityExceptionsCard } from '@/components/organization/CommodityExceptionsCard';
 import type { OrganizationMemberWithProfile, OrganizationInvite } from '@/types/database';
 
 type Tab = 'members' | 'settings';
@@ -27,6 +28,7 @@ export default function OrganizationPage() {
   const [role, setRole] = useState<api.MemberRole | null>(null);
   const [requiredFields, setRequiredFields] = useState<api.ConfigurableRequiredField[]>([]);
   const [savingSettings, setSavingSettings] = useState(false);
+  const [settings, setSettings] = useState<api.OrganizationSettings | null>(null);
 
   useEffect(() => {
     loadOrganization();
@@ -41,13 +43,14 @@ export default function OrganizationPage() {
       setOrganizationName(org.name);
       setRole(org.role);
 
-      const [result, settings] = await Promise.all([
+      const [result, loadedSettings] = await Promise.all([
         api.organizations.getMembers(),
         api.organizations.getSettings(),
       ]);
       setMembers(result.members);
       setInvites(result.invites);
-      setRequiredFields(settings.required_fields);
+      setRequiredFields(loadedSettings.required_fields);
+      setSettings(loadedSettings);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load organization');
     }
@@ -111,6 +114,24 @@ export default function OrganizationPage() {
       await loadOrganization(); // revert to server state
     }
     setSavingSettings(false);
+  };
+
+  const saveSettings = async (changes: Partial<api.OrganizationSettings>) => {
+    setSavingSettings(true);
+    setError('');
+    setSuccess('');
+    try {
+      setSettings(await api.organizations.updateSettings(changes));
+      setSuccess('Settings updated');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to update settings');
+    }
+    setSavingSettings(false);
+  };
+
+  const showError = (message: string) => {
+    setSuccess('');
+    setError(message);
   };
 
   if (loading) {
@@ -267,6 +288,7 @@ export default function OrganizationPage() {
       )}
 
       {tab === 'settings' && (
+        <div className="space-y-6">
         <div className="lio-card p-6">
           <h2 className="text-xl font-semibold tracking-tight text-ink">Request Settings</h2>
           <p className="text-sm text-ink/55 mt-1 mb-4">
@@ -292,6 +314,16 @@ export default function OrganizationPage() {
               );
             })}
           </div>
+        </div>
+
+        {settings && (
+          <CommodityExceptionsCard
+            rules={settings.commodity_rules}
+            saving={savingSettings}
+            onSave={saveSettings}
+            onError={showError}
+          />
+        )}
         </div>
       )}
     </div>

@@ -481,12 +481,8 @@ def test_activity_log_and_document():
     client.delete(f"/requests/{rid}", headers=_auth(admin))
 
 
-def test_extraction_without_api_key(monkeypatch):
-    from app.core.config import settings
-
-    monkeypatch.setattr(settings, "openai_api_key", None)
-    r = client.post("/auth/signup", json={"email": "ex@example.com", "password": "secret123"})
-    token = r.json()["access_token"]
+def test_extraction_without_api_key():
+    token = _signin("admin@acme.com")
 
     r = client.post("/extraction", json={"text": "Quote No. 123"}, headers=_auth(token))
     assert r.status_code == 200
@@ -735,7 +731,7 @@ def test_org_settings_required_fields():
     # Default settings: nothing extra required.
     r = client.get("/organizations/me/settings", headers=_auth(token))
     assert r.status_code == 200
-    assert r.json() == {"required_fields": []}
+    assert r.json() == {"required_fields": [], "commodity_rules": []}
 
     base_payload = {
         "requestorName": "S", "titleShortDescription": "T", "vendorName": "V",

@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from app.core.deps import get_current_membership, get_current_user, require_org_admin
 from app.db.session import get_db
 from app.models import (
+    CommodityGroup,
     Organization,
     OrganizationInvite,
     OrganizationMember,
@@ -16,6 +17,7 @@ from app.models import (
     User,
 )
 from app.schemas.organizations import (
+    CommodityRule,
     InviteAccept,
     InviteCreate,
     InviteOut,
@@ -88,16 +90,44 @@ def get_settings(
     return OrganizationSettings(**(org.settings or {}))
 
 
+def _overlapping_rule_items(rules: list[CommodityRule]) -> list[str]:
+    """Items whose rules have overlapping unit price ranges."""
+    overlapping = []
+    for i, rule in enumerate(rules):
+        for other in rules[i + 1:]:
+            same_items = rule.items.strip().lower() == other.items.strip().lower()
+            if same_items and rule.overlaps(other) and rule.items.strip() not in overlapping:
+                overlapping.append(rule.items.strip())
+    return overlapping
+
+
 @router.patch("/me/settings", response_model=OrganizationSettings)
 def update_settings(
     payload: OrganizationSettings,
     membership: OrganizationMember = Depends(require_org_admin),
     db: Session = Depends(get_db),
 ) -> OrganizationSettings:
+    unknown_commodity_group_ids = [
+        rule.commodity_group_id
+        for rule in payload.commodity_rules
+        if db.get(CommodityGroup, rule.commodity_group_id) is None
+    ]
+    if unknown_commodity_group_ids:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=f"Unknown commodity group id: {', '.join(map(str, unknown_commodity_group_ids))}",
+        )
+    overlapping_items = _overlapping_rule_items(payload.commodity_rules)
+    if overlapping_items:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=f"Unit price ranges overlap for: {', '.join(overlapping_items)}",
+        )
+
     org = db.get(Organization, membership.organization_id)
-    org.settings = payload.model_dump()
+    org.settings = {**(org.settings or {}), **payload.model_dump(exclude_unset=True)}
     db.commit()
-    return payload
+    return OrganizationSettings(**org.settings)
 
 
 @router.get("/me/members", response_model=MembersResponse)
