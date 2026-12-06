@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime
 from decimal import Decimal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class ArticleOut(BaseModel):
@@ -18,6 +18,14 @@ class ArticleOut(BaseModel):
     unit: str
     quantity: Decimal
     created_at: datetime
+
+
+class SuggestionsRequest(BaseModel):
+    descriptions: list[str] = Field(max_length=100)
+
+
+class SuggestionsResponse(BaseModel):
+    suggestions: list[list[ArticleOut]]
 
 
 class ArticlePage(BaseModel):

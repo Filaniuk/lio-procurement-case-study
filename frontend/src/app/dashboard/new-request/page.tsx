@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useMutation } from '@tanstack/react-query';
 import * as api from '@/lib/api';
@@ -28,6 +28,10 @@ export default function NewRequestPage() {
   const [commodityGroupId, setCommodityGroupId] = useState<number | null>(null);
   const [orderLines, setOrderLines] = useState<OrderLine[]>([]);
   const [totalCost, setTotalCost] = useState<number>(0);
+  const [suggestions, setSuggestions] = useState<api.Article[][]>([]);
+  const latestLines = useRef<OrderLine[]>([]);
+  latestLines.current = orderLines;
+  const suggestionTimers = useRef<Record<number, ReturnType<typeof setTimeout>>>({});
 
   // UI state
   const [file, setFile] = useState<File | null>(null);
@@ -83,6 +87,7 @@ export default function NewRequestPage() {
       setDepartment(extracted.department || '');
       setOrderLines(extracted.orderLines || []);
       setTotalCost(extracted.totalCost || 0);
+      loadSuggestions(extracted.orderLines || []);
       
       // Set commodity group (now included in extraction)
       if (extracted.commodityGroupId) {
@@ -105,6 +110,57 @@ export default function NewRequestPage() {
     } finally {
       setExtracting(false);
     }
+  };
+
+  const loadSuggestions = async (lines: OrderLine[]) => {
+    try {
+      const result = await api.articles.suggest(lines.map((line) => line.positionDescription));
+      setSuggestions(result.suggestions);
+    } catch {
+      setSuggestions([]);
+    }
+  };
+
+  const setLineSuggestions = (index: number, articles: api.Article[]) => {
+    setSuggestions((current) => {
+      const next = [...current];
+      next[index] = articles;
+      return next;
+    });
+  };
+
+  const suggestWhileTyping = (index: number, description: string) => {
+    clearTimeout(suggestionTimers.current[index]);
+    if (!description.trim()) {
+      setLineSuggestions(index, []);
+      return;
+    }
+    suggestionTimers.current[index] = setTimeout(async () => {
+      try {
+        const result = await api.articles.suggest([description]);
+        if (latestLines.current[index]?.positionDescription === description) {
+          setLineSuggestions(index, result.suggestions[0]);
+        }
+      } catch {
+        setLineSuggestions(index, []);
+      }
+    }, 400);
+  };
+
+  const applyArticle = (index: number, article: api.Article) => {
+    const updated = [...orderLines];
+    const unitPrice = Number(article.unit_price);
+    updated[index] = {
+      ...updated[index],
+      positionDescription: article.description,
+      unitPrice,
+      unit: article.unit,
+      totalPrice: unitPrice * updated[index].amount,
+    };
+    setOrderLines(updated);
+    setTotalCost(updated.reduce((sum, line) => sum + line.totalPrice, 0));
+    clearTimeout(suggestionTimers.current[index]);
+    setLineSuggestions(index, []);
   };
 
   // Add order line manually
@@ -142,6 +198,7 @@ export default function NewRequestPage() {
   const removeOrderLine = (index: number) => {
     const updated = orderLines.filter((_, i) => i !== index);
     setOrderLines(updated);
+    setSuggestions(suggestions.filter((_, i) => i !== index));
     const newTotal = updated.reduce((sum, line) => sum + line.totalPrice, 0);
     setTotalCost(newTotal);
   };
@@ -385,9 +442,10 @@ export default function NewRequestPage() {
                       <Input
                         label="Description"
                         value={line.positionDescription}
-                        onChange={(e) =>
-                          updateOrderLine(index, 'positionDescription', e.target.value)
-                        }
+                        onChange={(e) => {
+                          updateOrderLine(index, 'positionDescription', e.target.value);
+                          suggestWhileTyping(index, e.target.value);
+                        }}
                         required
                         placeholder="Item description"
                       />
@@ -430,6 +488,31 @@ export default function NewRequestPage() {
                       ${line.totalPrice.toFixed(2)}
                     </span>
                   </div>
+
+                  {suggestions[index]?.length > 0 && (
+                    <div className="mt-3 border-t border-gray-100 pt-3">
+                      <p className="text-xs font-medium text-gray-500 mb-2">Catalog articles with negotiated prices</p>
+                      <ul className="space-y-1">
+                        {suggestions[index].map((article) => {
+                          const saving = line.unitPrice - Number(article.unit_price);
+                          return (
+                            <li key={article.id} className="flex items-center justify-between gap-4 text-sm">
+                              <span className="text-gray-700">
+                                {article.description} · {article.supplier_name} · $
+                                {Number(article.unit_price).toFixed(2)} / {article.unit}
+                                {saving > 0 && (
+                                  <span className="ml-2 text-green-700">saves ${saving.toFixed(2)} per unit</span>
+                                )}
+                              </span>
+                              <Button type="button" variant="outline" size="sm" onClick={() => applyArticle(index, article)}>
+                                Use
+                              </Button>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    </div>
+                  )}
                 </div>
               ))}
             </div>

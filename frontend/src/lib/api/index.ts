@@ -324,6 +324,10 @@ export const articles = {
   count(): Promise<{ count: number }> {
     return apiFetch('/articles/count');
   },
+
+  suggest(descriptions: string[]): Promise<{ suggestions: Article[][] }> {
+    return apiFetch('/articles/suggestions', { body: { descriptions } });
+  },
 };
 
 // ============================================================================
