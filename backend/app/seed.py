@@ -52,6 +52,38 @@ ORG_ACCOUNTS: list[tuple[str, str, list[tuple[str, str, str]]]] = [
 ]
 
 
+ACME_COMMODITY_RULES = [
+    {
+        "items": "cable ties",
+        "synonyms": ["cable tie", "zip tie", "tie wrap"],
+        "commodity_group_id": 11,
+    },
+    {
+        "items": "printer toner",
+        "synonyms": ["toner"],
+        "commodity_group_id": 29,
+    },
+    {
+        "items": "software subscriptions (software paid per user or per period)",
+        "synonyms": ["software subscription", "software license", "saas", "per-user plan"],
+        "commodity_group_id": 2001,
+        "max_unit_price": 2000,  # Small software means up to $2,000 per unit
+    },
+]
+
+
+ACME_SETTINGS = {"commodity_rules": ACME_COMMODITY_RULES, "auto_approval_limit": 2000}
+
+
+def seed_settings(organization: Organization) -> int:
+    """Add the settings the org doesn't have yet"""
+    current = organization.settings or {}
+    missing = {key: value for key, value in ACME_SETTINGS.items() if key not in current}
+    if missing:
+        organization.settings = {**current, **missing}
+    return len(missing)
+
+
 def seed_commodity_groups(db: Session) -> int:
     """Insert commodity groups that aren't already present (keyed by id)."""
     existing = set(db.scalars(select(CommodityGroup.id)))
@@ -179,6 +211,7 @@ def seed(db: Session) -> dict[str, int]:
         "suppliers": seed_suppliers(db, dev_org_id) if dev_org_id else 0,
         # Articles reference suppliers by name, so this must run after suppliers.
         "articles": seed_articles(db, dev_org_id) if dev_org_id else 0,
+        "settings": seed_settings(dev_org) if dev_org else 0,
         "organizations": orgs_created,
         "users": users_created,
     }

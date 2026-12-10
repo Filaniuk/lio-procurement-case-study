@@ -30,5 +30,10 @@ async def parse_pdf(file: UploadFile) -> PdfParseResponse:
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="Failed to parse PDF",
         )
+    if not text.strip():
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="The PDF has no readable text",
+        )
 
     return PdfParseResponse(text=text)

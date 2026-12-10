@@ -45,8 +45,18 @@ export interface MyOrganization {
 // Request fields an org may optionally mark as required (see backend settings).
 export type ConfigurableRequiredField = 'vat_id' | 'department';
 
+export interface CommodityRule {
+  items: string;
+  synonyms: string[];
+  commodity_group_id: number;
+  min_unit_price: number | null;
+  max_unit_price: number | null;
+}
+
 export interface OrganizationSettings {
   required_fields: ConfigurableRequiredField[];
+  commodity_rules: CommodityRule[];
+  auto_approval_limit: number | null;
 }
 
 export interface MembersResponse {
@@ -170,7 +180,16 @@ export interface RequestActivity {
   id: string;
   request_id: string;
   actor_id: string | null;
-  action: 'created' | 'updated' | 'status_changed' | 'approved' | 'rejected' | 'document_attached';
+  action:
+    | 'created'
+    | 'updated'
+    | 'status_changed'
+    | 'approved'
+    | 'rejected'
+    | 'document_attached'
+    | 'commodity_rule_applied'
+    | 'auto_approved'
+    | 'approval_required';
   summary: string;
   detail: Record<string, unknown> | null;
   created_at: string;
@@ -260,7 +279,7 @@ export const organizations = {
     return apiFetch('/organizations/me/settings');
   },
 
-  updateSettings(settings: OrganizationSettings): Promise<OrganizationSettings> {
+  updateSettings(settings: Partial<OrganizationSettings>): Promise<OrganizationSettings> {
     return apiFetch('/organizations/me/settings', { method: 'PATCH', body: settings });
   },
 };
@@ -314,6 +333,10 @@ export const articles = {
 
   count(): Promise<{ count: number }> {
     return apiFetch('/articles/count');
+  },
+
+  suggest(descriptions: string[]): Promise<{ suggestions: Article[][] }> {
+    return apiFetch('/articles/suggestions', { body: { descriptions } });
   },
 };
 

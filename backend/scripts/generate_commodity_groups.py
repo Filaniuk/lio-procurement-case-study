@@ -73,6 +73,10 @@ ORIGINAL_50 = [
     ("Production", "Maintenance and Repairs"),
 ]
 
+ADDED_GROUPS = [
+    ("Office & Administration", "Office Supplies"),
+]
+
 # Variant pools keyed by an item "kind". Chosen so a variant reads plausibly for
 # that kind of item and stays inside the same category.
 VARIANT_POOLS = {
@@ -239,6 +243,7 @@ def generate(target: int) -> list[tuple[int, str, str]]:
             seen.add(key)
             result.append((category, name))
 
+    result += ADDED_GROUPS
     return [(i + 1, cat, name) for i, (cat, name) in enumerate(result)]
 
 

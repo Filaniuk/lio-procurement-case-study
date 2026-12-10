@@ -386,19 +386,21 @@ def test_pdf_parse():
 
     writer = PdfWriter()
     writer.add_blank_page(width=200, height=200)
+    writer.add_blank_page(width=200, height=200)
     buf = io.BytesIO()
     writer.write(buf)
 
     r = client.post("/auth/signup", json={"email": "pdf@example.com", "password": "secret123"})
     token = r.json()["access_token"]
 
+    # Pages without text, like a scan
     r = client.post(
         "/pdf/parse",
         files={"file": ("offer.pdf", buf.getvalue(), "application/pdf")},
         headers=_auth(token),
     )
-    assert r.status_code == 200, r.text
-    assert "text" in r.json()  # blank page -> empty text, but parses fine
+    assert r.status_code == 422, r.text
+    assert r.json()["detail"] == "The PDF has no readable text"
 
     # non-PDF rejected
     r = client.post(
@@ -419,9 +421,9 @@ def test_activity_log_and_document():
     payload = {
         "requestorName": "Alex Admin", "titleShortDescription": "Chairs",
         "vendorName": "FurnitureCo", "vatId": "12-0000001", "commodityGroupId": 15,
-        "totalCost": 500.0, "department": "Ops",
+        "totalCost": 5000.0, "department": "Ops",
         "orderLines": [
-            {"positionDescription": "Chair", "unitPrice": 250, "amount": 2, "unit": "pc", "totalPrice": 500}
+            {"positionDescription": "Chair", "unitPrice": 2500, "amount": 2, "unit": "pc", "totalPrice": 5000}
         ],
     }
     rid = client.post("/requests", json=payload, headers=_auth(admin)).json()["id"]
@@ -429,14 +431,14 @@ def test_activity_log_and_document():
     # edit two fields -> one 'updated' activity naming those fields
     updated = dict(payload)
     updated["title"] = "Office Chairs"
-    updated["totalCost"] = 600.0
+    updated["totalCost"] = 6000.0
     updated["orderLines"] = [
-        {"positionDescription": "Chair", "unitPrice": 300, "amount": 2, "unit": "pc", "totalPrice": 600}
+        {"positionDescription": "Chair", "unitPrice": 3000, "amount": 2, "unit": "pc", "totalPrice": 6000}
     ]
     # RequestUpdate uses "title" (not titleShortDescription)
     updated = {
         "requestorName": "Alex Admin", "title": "Office Chairs", "vendorName": "FurnitureCo",
-        "vatId": "12-0000001", "commodityGroupId": 15, "totalCost": 600.0, "department": "Ops",
+        "vatId": "12-0000001", "commodityGroupId": 15, "totalCost": 6000.0, "department": "Ops",
         "orderLines": updated["orderLines"],
     }
     r = client.put(f"/requests/{rid}", json=updated, headers=_auth(admin))
@@ -480,8 +482,7 @@ def test_activity_log_and_document():
 
 
 def test_extraction_without_api_key():
-    r = client.post("/auth/signup", json={"email": "ex@example.com", "password": "secret123"})
-    token = r.json()["access_token"]
+    token = _signin("admin@acme.com")
 
     r = client.post("/extraction", json={"text": "Quote No. 123"}, headers=_auth(token))
     assert r.status_code == 200
@@ -730,7 +731,7 @@ def test_org_settings_required_fields():
     # Default settings: nothing extra required.
     r = client.get("/organizations/me/settings", headers=_auth(token))
     assert r.status_code == 200
-    assert r.json() == {"required_fields": []}
+    assert r.json() == {"required_fields": [], "commodity_rules": [], "auto_approval_limit": None}
 
     base_payload = {
         "requestorName": "S", "titleShortDescription": "T", "vendorName": "V",
